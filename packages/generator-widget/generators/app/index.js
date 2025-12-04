@@ -14,12 +14,39 @@ class MxGenerator extends Generator {
     constructor(args, opts) {
         super(args, opts);
 
+        this.option("default", {
+            type: Boolean,
+            alias: "defaults",
+            description: "Use default values for all prompts",
+            default: false
+        });
+        this.option("name", { type: String, description: "Widget name" });
+        this.option("description", { type: String, description: "Widget description" });
+        this.option("organization", { type: String, description: "Organization name" });
+        this.option("copyright", { type: String, description: "Copyright text" });
+        this.option("license", { type: String, description: "License identifier" });
+        this.option("version", { type: String, description: "Widget version" });
+        this.option("author", { type: String, description: "Author name" });
+        this.option("projectPath", { type: String, description: "Mendix project path" });
+        this.option("programmingLanguage", { type: String, description: "Programming language" });
+        this.option("programmingStyle", { type: String, description: "Component style" });
+        this.option("platform", { type: String, description: "Target platform (web/native)" });
+        this.option("boilerplate", { type: String, description: "Widget template type" });
+        this.option("hasUnitTests", { type: Boolean, description: "Include unit tests" });
+        this.option("hasE2eTests", { type: Boolean, description: "Include end-to-end tests (web only)" });
+
         /**
          * Test if a widget folder was passed by argument and try to create the new folder
          */
-        if (args.length > 0) {
-            const dir = args.map(arg => arg.replace(/(^|\s)\S/g, l => l.toLowerCase())).join("-");
-            const name = args.map(arg => arg.replace(/(^|\s)\S/g, l => l.toUpperCase())).join("");
+        const positionalArgs = args.filter((arg, idx) => {
+            const prev = args[idx - 1];
+            return !String(arg).startsWith("-") && !(prev && String(prev).startsWith("-"));
+        });
+        const nameParts = this.options.name ? [this.options.name] : positionalArgs;
+
+        if (nameParts.length > 0) {
+            const dir = nameParts.map(arg => arg.replace(/(^|\s)\S/g, l => l.toLowerCase())).join("-");
+            const name = nameParts.map(arg => arg.replace(/(^|\s)\S/g, l => l.toUpperCase())).join("");
             if (dir) {
                 this.dir = dir;
                 this.widgetParamName = name;
@@ -40,10 +67,67 @@ class MxGenerator extends Generator {
         this.log(text.BANNER);
 
         const mprDir = await findMprDir(this.dir);
+        const useDefaults = this.options.default || this.options.defaults;
+        const getDefaultValue = prompt => (typeof prompt.default === "function" ? prompt.default() : prompt.default);
+        const answerSources = {};
+        const recordAnswer = (target, name, value, source) => {
+            target[name] = value;
+            answerSources[name] = { value, source };
+        };
 
-        const widgetAnswers = await this.prompt(promptWidgetProperties(mprDir, this.widgetParamName));
-        const testAnswers = await this.prompt(promptTestsInfo(widgetAnswers));
+        const widgetPrompts = promptWidgetProperties(mprDir, this.widgetParamName);
+        const widgetAnswers = {};
+        const widgetPromptsToAsk = [];
+
+        for (const prompt of widgetPrompts) {
+            if (this.options[prompt.name] !== undefined) {
+                recordAnswer(widgetAnswers, prompt.name, this.options[prompt.name], "provided");
+            } else if (useDefaults) {
+                recordAnswer(widgetAnswers, prompt.name, getDefaultValue(prompt), "default");
+            } else {
+                widgetPromptsToAsk.push(prompt);
+            }
+        }
+
+        if (widgetPromptsToAsk.length > 0) {
+            const answered = await this.prompt(widgetPromptsToAsk);
+            for (const [name, value] of Object.entries(answered)) {
+                recordAnswer(widgetAnswers, name, value, "provided");
+            }
+        }
+
+        const testPrompts = promptTestsInfo(widgetAnswers);
+        const testAnswers = {};
+        const testPromptsToAsk = [];
+
+        for (const prompt of testPrompts) {
+            if (this.options[prompt.name] !== undefined) {
+                recordAnswer(testAnswers, prompt.name, this.options[prompt.name], "provided");
+            } else if (useDefaults) {
+                recordAnswer(testAnswers, prompt.name, getDefaultValue(prompt), "default");
+            } else {
+                testPromptsToAsk.push(prompt);
+            }
+        }
+
+        if (testPromptsToAsk.length > 0) {
+            const answered = await this.prompt(testPromptsToAsk);
+            for (const [name, value] of Object.entries(answered)) {
+                recordAnswer(testAnswers, name, value, "provided");
+            }
+        }
+
         const combinedAnswers = Object.assign(widgetAnswers, testAnswers);
+
+        this.log("\nSelected options:");
+        const promptOrder = widgetPrompts.map(prompt => prompt.name).concat(testPrompts.map(prompt => prompt.name));
+        for (const name of promptOrder) {
+            if (answerSources[name]) {
+                const tag = answerSources[name].source === "default" ? "(default)" : "(provided)";
+                const value = typeof answerSources[name].value === "string" ? answerSources[name].value : JSON.stringify(answerSources[name].value);
+                this.log(`- ${name}: ${value} ${tag}`);
+            }
+        }
 
         this.widget = getWidgetDetails(combinedAnswers);
     }

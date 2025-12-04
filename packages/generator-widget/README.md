@@ -47,6 +47,27 @@ The Mendix Pluggable Widget Generator is a scaffolding tool to let you quickly c
     - Add unit tests
     - Add end-to-end tests
 
+### Non-interactive run
+
+You can prefill prompt values with CLI flags and skip all questions by adding `--default` (alias `--defaults`). Any value you do not pass explicitly will fall back to the prompt defaults.
+
+```bash
+npx @mendix/generator-widget MyWidgetName --default \
+  --description "My widget description" \
+  --organization "My Org" \
+  --copyright "© My Org 2025" \
+  --license Apache-2.0 \
+  --version 1.0.0 \
+  --author "Jane Doe" \
+  --projectPath ./tests/testProject \
+  --programmingLanguage typescript \
+  --programmingStyle function \
+  --platform web \
+  --boilerplate full \
+  --hasUnitTests \
+  --hasE2eTests
+```
+
 ### Template
 
 #### Full boilerplate
