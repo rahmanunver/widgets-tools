@@ -42,6 +42,7 @@ The Mendix Pluggable Widget Generator is a scaffolding tool to let you quickly c
     - Author
     - Mendix project path
     - Programming language
+    - Component style
     - Platform
     - Template
     - Add unit tests

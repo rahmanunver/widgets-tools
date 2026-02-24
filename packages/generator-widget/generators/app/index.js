@@ -4,6 +4,7 @@ const { join } = require("path");
 const { promptWidgetProperties, promptTestsInfo } = require("./lib/prompttexts.js");
 const { getWidgetDetails, dirExists, isDirEmpty, findMprDir } = require("./lib/utils.js");
 const text = require("./lib/text.js");
+const { CLI_OPTIONS, resolvePrompts, logAnswerSummary } = require("./lib/resolvePrompts.js");
 
 const widgetSrcFolder = "src/components/";
 
@@ -14,26 +15,7 @@ class MxGenerator extends Generator {
     constructor(args, opts) {
         super(args, opts);
 
-        this.option("default", {
-            type: Boolean,
-            alias: "defaults",
-            description: "Use default values for all prompts",
-            default: false
-        });
-        this.option("name", { type: String, description: "Widget name" });
-        this.option("description", { type: String, description: "Widget description" });
-        this.option("organization", { type: String, description: "Organization name" });
-        this.option("copyright", { type: String, description: "Copyright text" });
-        this.option("license", { type: String, description: "License identifier" });
-        this.option("version", { type: String, description: "Widget version" });
-        this.option("author", { type: String, description: "Author name" });
-        this.option("projectPath", { type: String, description: "Mendix project path" });
-        this.option("programmingLanguage", { type: String, description: "Programming language" });
-        this.option("programmingStyle", { type: String, description: "Component style" });
-        this.option("platform", { type: String, description: "Target platform (web/native)" });
-        this.option("boilerplate", { type: String, description: "Widget template type" });
-        this.option("hasUnitTests", { type: Boolean, description: "Include unit tests" });
-        this.option("hasE2eTests", { type: Boolean, description: "Include end-to-end tests (web only)" });
+        CLI_OPTIONS.forEach(opt => this.option(opt.name, opt.spec));
 
         /**
          * Test if a widget folder was passed by argument and try to create the new folder
@@ -68,68 +50,17 @@ class MxGenerator extends Generator {
 
         const mprDir = await findMprDir(this.dir);
         const useDefaults = this.options.default || this.options.defaults;
-        const getDefaultValue = prompt => (typeof prompt.default === "function" ? prompt.default() : prompt.default);
-        const answerSources = {};
-        const recordAnswer = (target, name, value, source) => {
-            target[name] = value;
-            answerSources[name] = { value, source };
-        };
 
         const widgetPrompts = promptWidgetProperties(mprDir, this.widgetParamName);
-        const widgetAnswers = {};
-        const widgetPromptsToAsk = [];
+        const widget = await resolvePrompts(widgetPrompts, this.options, useDefaults, this.prompt.bind(this));
 
-        for (const prompt of widgetPrompts) {
-            if (this.options[prompt.name] !== undefined) {
-                recordAnswer(widgetAnswers, prompt.name, this.options[prompt.name], "provided");
-            } else if (useDefaults) {
-                recordAnswer(widgetAnswers, prompt.name, getDefaultValue(prompt), "default");
-            } else {
-                widgetPromptsToAsk.push(prompt);
-            }
-        }
+        const testPrompts = promptTestsInfo(widget.answers);
+        const test = await resolvePrompts(testPrompts, this.options, useDefaults, this.prompt.bind(this));
 
-        if (widgetPromptsToAsk.length > 0) {
-            const answered = await this.prompt(widgetPromptsToAsk);
-            for (const [name, value] of Object.entries(answered)) {
-                recordAnswer(widgetAnswers, name, value, "provided");
-            }
-        }
+        const allSources = Object.assign({}, widget.sources, test.sources);
+        logAnswerSummary(widgetPrompts.concat(testPrompts), allSources, this.log.bind(this));
 
-        const testPrompts = promptTestsInfo(widgetAnswers);
-        const testAnswers = {};
-        const testPromptsToAsk = [];
-
-        for (const prompt of testPrompts) {
-            if (this.options[prompt.name] !== undefined) {
-                recordAnswer(testAnswers, prompt.name, this.options[prompt.name], "provided");
-            } else if (useDefaults) {
-                recordAnswer(testAnswers, prompt.name, getDefaultValue(prompt), "default");
-            } else {
-                testPromptsToAsk.push(prompt);
-            }
-        }
-
-        if (testPromptsToAsk.length > 0) {
-            const answered = await this.prompt(testPromptsToAsk);
-            for (const [name, value] of Object.entries(answered)) {
-                recordAnswer(testAnswers, name, value, "provided");
-            }
-        }
-
-        const combinedAnswers = Object.assign(widgetAnswers, testAnswers);
-
-        this.log("\nSelected options:");
-        const promptOrder = widgetPrompts.map(prompt => prompt.name).concat(testPrompts.map(prompt => prompt.name));
-        for (const name of promptOrder) {
-            if (answerSources[name]) {
-                const tag = answerSources[name].source === "default" ? "(default)" : "(provided)";
-                const value = typeof answerSources[name].value === "string" ? answerSources[name].value : JSON.stringify(answerSources[name].value);
-                this.log(`- ${name}: ${value} ${tag}`);
-            }
-        }
-
-        this.widget = getWidgetDetails(combinedAnswers);
+        this.widget = getWidgetDetails(Object.assign(widget.answers, test.answers));
     }
 
     writing() {
