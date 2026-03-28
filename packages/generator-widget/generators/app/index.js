@@ -4,6 +4,7 @@ const { join } = require("path");
 const { promptWidgetProperties, promptTestsInfo } = require("./lib/prompttexts.js");
 const { getWidgetDetails, dirExists, isDirEmpty, findMprDir } = require("./lib/utils.js");
 const text = require("./lib/text.js");
+const { CLI_OPTIONS, resolvePrompts, logAnswerSummary } = require("./lib/resolvePrompts.js");
 
 const widgetSrcFolder = "src/components/";
 
@@ -14,12 +15,20 @@ class MxGenerator extends Generator {
     constructor(args, opts) {
         super(args, opts);
 
+        CLI_OPTIONS.forEach(opt => this.option(opt.name, opt.spec));
+
         /**
          * Test if a widget folder was passed by argument and try to create the new folder
          */
-        if (args.length > 0) {
-            const dir = args.map(arg => arg.replace(/(^|\s)\S/g, l => l.toLowerCase())).join("-");
-            const name = args.map(arg => arg.replace(/(^|\s)\S/g, l => l.toUpperCase())).join("");
+        const positionalArgs = args.filter((arg, idx) => {
+            const prev = args[idx - 1];
+            return !String(arg).startsWith("-") && !(prev && String(prev).startsWith("-"));
+        });
+        const nameParts = this.options.name ? [this.options.name] : positionalArgs;
+
+        if (nameParts.length > 0) {
+            const dir = nameParts.map(arg => arg.replace(/(^|\s)\S/g, l => l.toLowerCase())).join("-");
+            const name = nameParts.map(arg => arg.replace(/(^|\s)\S/g, l => l.toUpperCase())).join("");
             if (dir) {
                 this.dir = dir;
                 this.widgetParamName = name;
@@ -40,12 +49,18 @@ class MxGenerator extends Generator {
         this.log(text.BANNER);
 
         const mprDir = await findMprDir(this.dir);
+        const useDefaults = this.options.default || this.options.defaults;
 
-        const widgetAnswers = await this.prompt(promptWidgetProperties(mprDir, this.widgetParamName));
-        const testAnswers = await this.prompt(promptTestsInfo(widgetAnswers));
-        const combinedAnswers = Object.assign(widgetAnswers, testAnswers);
+        const widgetPrompts = promptWidgetProperties(mprDir, this.widgetParamName);
+        const widget = await resolvePrompts(widgetPrompts, this.options, useDefaults, this.prompt.bind(this));
 
-        this.widget = getWidgetDetails(combinedAnswers);
+        const testPrompts = promptTestsInfo(widget.answers);
+        const test = await resolvePrompts(testPrompts, this.options, useDefaults, this.prompt.bind(this));
+
+        const allSources = Object.assign({}, widget.sources, test.sources);
+        logAnswerSummary(widgetPrompts.concat(testPrompts), allSources, this.log.bind(this));
+
+        this.widget = getWidgetDetails(Object.assign(widget.answers, test.answers));
     }
 
     writing() {
